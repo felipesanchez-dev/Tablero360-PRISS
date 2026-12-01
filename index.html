@@ -1895,7 +1895,21 @@
            hoja dicen RESUELTA—. Manda la hoja del área, que es la que el equipo
            mantiene; de la consolidada solo entran los casos que no estén en
            ninguna hoja (hoy, 2). Por eso se lee de última. */
-        const esConsolidada = (nm) => /CONSOLIDAD/.test(canonTxt(nm));
+        /* 2026-11-30: lo mismo vale para las hojas «Detalle1», «Detalle2»… que crea
+           Excel al hacer doble clic en una tabla dinámica: son copias de filas de
+           un área (hoy, 43 de CONTROL INTERNO) y se contaban dos veces. */
+        const esConsolidada = (nm) =>
+          /CONSOLIDAD/.test(canonTxt(nm)) || /^DETALLE\s*\d*$/.test(canonTxt(nm));
+        /* La consolidada rellena los vacíos con texto («SIN ESTADO», «SIN
+           CLASIFICAR», «SIN RESPONSABLE», «SIN MARCA»). Desde noviembre trae ~6.900
+           filas con otro ID (CA3078…) que el dedup por ID no reconoce, y con esos
+           rellenos leídos como valores reales entraban como casos SIN ATENDER: el
+           avance global cayó a 26 %. Un relleno es un vacío. */
+        const RELLENOS = new Set(["SIN ESTADO", "SIN CLASIFICAR", "SIN RESPONSABLE", "SIN MARCA"]);
+        const sinRelleno = (v) => {
+          const s = normTxt(v);
+          return RELLENOS.has(s.toUpperCase()) ? "" : s;
+        };
         const hojasEnOrden = [...wb.SheetNames].sort(
           (x, y) => (esConsolidada(x) ? 1 : 0) - (esConsolidada(y) ? 1 : 0),
         );
@@ -1955,9 +1969,9 @@
             const row = rows[i] || [];
             const get = (k) => (map[k] !== undefined ? row[map[k]] : null);
             const n = normTxt(get("n")),
-              ecRaw = normTxt(get("ec")),
-              epRaw = normTxt(get("ep")),
-              oki = normTxt(get("ok"));
+              ecRaw = sinRelleno(get("ec")),
+              epRaw = sinRelleno(get("ep")),
+              oki = sinRelleno(get("ok"));
             // El caso ya viene de su hoja de área: esta copia no se cuenta.
             const idCaso = n.toUpperCase();
             if (consolidada && idCaso && idsDeArea.has(idCaso)) {
@@ -1965,7 +1979,7 @@
               continue;
             }
             if (!consolidada && idCaso) idsDeArea.add(idCaso);
-            let tRaw = normTxt(get("t"));
+            let tRaw = sinRelleno(get("t"));
             if (!tRaw && normTxt(get("tX"))) tRaw = "ERRORES";
             let o = normTxt(get("o"));
             const o3 = normTxt(get("o3"));
@@ -1990,7 +2004,7 @@
                 pruebasOk++;
                 continue;
               }
-              if (!o && !normTxt(get("r"))) continue;
+              if (!o && !sinRelleno(get("r"))) continue;
               incompleto = true;
             }
             const o2 = normTxt(get("o2"));
@@ -2003,7 +2017,7 @@
               a: canonTxt(get("a")) || hoja,
               n,
               t: normTipo(tRaw),
-              r: canonTxt(get("r")) || "SIN ASIGNAR",
+              r: canonTxt(sinRelleno(get("r"))) || "SIN ASIGNAR",
               ec: ecRaw,
               ep: epRaw,
               e: estadoCombinado(ecRaw, epRaw),
